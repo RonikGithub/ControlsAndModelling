@@ -141,7 +141,7 @@ Outputs: `PumpedState`, `Work`.
 3. **Product** gives `w_s = v · ΔP`, the isentropic work.
 4. **Divide** gives `w_s / η_p`, the actual work.
 5. **Sum1** gives `h₂ = h₁ + w_s / η_p`.
-6. **MATLAB Function2** `state_P_h(P, h)` returns `T, s, v, x` at `(Boiler P, h₂)`.
+6. **state_P_h(P, h)** (MATLAB Function) returns `T, s, v, x` at `(Boiler P, h₂)`.
 7. **Bus Creator** builds `PumpedState = {P, h, T, s, v, x, mdot}`.
 8. `Work` outport = `w_s` (isentropic).
 
@@ -151,10 +151,10 @@ Boiler inputs: `PumpOutState`, `TempBoiler`. Reheater inputs: `InletState`, `Tem
 Outputs: state bus (`BoilerState` / `ReheatState`), `Specific Heat`, `Heat input rate`.
 
 1. **Bus Selector** pulls `P`, `h` (inlet enthalpy), `mdot` from the inlet state.
-2. **MATLAB Function1** `state_P_T(P, T)` returns `h, s, v` at `(P, T)`. The
+2. **state_P_T(P, T)** (MATLAB Function) returns `h, s, v` at `(P, T)`. The
    pressure stays the same as at the inlet.
 3. **Sum** gives `q = h_out − h_in`. **Product** gives `Q̇ = mdot · q`.
-4. **Bus Creator** builds `{P, T, h, s, v, mdot, x}`, with `x` from a `NaN` Constant.
+4. **Bus Creator** builds `{P, h, T, s, v, x, mdot}`, with `x` from a `NaN` Constant.
 
 ### HP Turbine (state 3 → state 4) and LP Turbine (state 5 → state 6)
 
@@ -173,12 +173,11 @@ Outputs: `OutletState`, `Work`.
 
 All buses are virtual. Element names come from the signal line names.
 
-| Bus | Elements, in order |
-|---|---|
-| `CondenserState`, `PumpedState`, HP/LP `OutletState` | `P, h, T, s, v, x, mdot` |
-| `BoilerState`, `ReheatState` | `P, T, h, s, v, mdot, x` (original Boiler layout) |
+Every state bus (`CondenserState`, `PumpedState`, `BoilerState`,
+`HPTurbineState`, `ReheatState`, `LPTurbineState`) has the same elements in the
+same order:
 
-Blocks select elements by name, so the different order is harmless.
+`P, h, T, s, v, x, mdot`
 
 ## Results (simulated 2026-12-14)
 
@@ -220,6 +219,7 @@ the wet region.
 | 2026-12-14 | Added **Turbine** and **Condenser** subsystems and Constant8 (`η_t = 0.85`). Condenser output now feeds the Pump. The hardcoded state-1 constants (`191.81`, `0.001010`) and their Bus Creator were removed. Added outports 5–10. |
 | 2026-12-14 | Re-laid out the top level in Rankine schematic order (Boiler → Turbine → Condenser → Pump, clockwise) with mirrored Pump and Condenser blocks. Renamed the Constant blocks after the parameters they hold. Added the `[P_cond]` Goto/From, `State 1`–`4` line labels and a title. Renamed outport 4 `Work` → `Pump Work`. No change to the equations or results. |
 | 2026-12-14 | Added **single reheat**. Turbine renamed **HP Turbine** (ports `InletState`, `Outlet P`, `OutletState`). Added a **Reheater** (copy of the Boiler) and an **LP Turbine** (copy of the Turbine), plus `P_reheat = 700 kPa`, `T_reheat = 440 °C` and an `[eta_turbine]` Goto/From. Lines renumbered `State 1`–`6`. Outports `TurbineState` → `HPTurbineState` and `Turbine Work` → `HP Turbine Work`. Added outports 11–15. `PlotRankineTs` updated for six states. |
+| 2026-12-14 | Re-laid out the inside of all six subsystems. Renamed `MATLAB Function1` → `state_P_T` (Boiler, Reheater) and `MATLAB Function2` → `state_P_h` (Pump), and hid the redundant block names on the MATLAB Function, Bus Creator and Bus Selector blocks. Boiler and Reheater Bus Creator inputs reordered to `P, h, T, s, v, x, mdot`, so every state bus now has the same layout. No change to results. |
 
 ## Known issues / next steps
 
