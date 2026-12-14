@@ -1,17 +1,20 @@
 # RankineModel.slx
 
-Steady-state simple Rankine cycle with a non-ideal pump and turbine.
-Last updated 2026-12-14.
+Steady-state Rankine cycle with **single reheat**, a non-ideal pump and non-ideal
+HP and LP turbines. Last updated 2026-12-14.
 
-**Status: complete closed cycle (1 → 2 → 3 → 4 → 1). Compiles and simulates
-with no unconnected ports or lines.** Run `PlotRankineTs` to simulate and draw the T-s diagram.
+**Status: complete closed cycle (1 → 2 → 3 → 4 → 5 → 6 → 1). Compiles and
+simulates with no unconnected ports or lines.** Run `PlotRankineTs` to simulate
+and draw the T-s diagram.
 
 | State | Where | Description |
 |---|---|---|
 | 1 | `CondenserState` | Saturated liquid at condenser pressure (pump inlet) |
 | 2 | `PumpedState` | Compressed liquid at boiler pressure (boiler inlet) |
-| 3 | `BoilerState` | Superheated steam at boiler pressure, T_boiler (turbine inlet) |
-| 4 | `TurbineState` | Wet steam at condenser pressure (condenser inlet) |
+| 3 | `BoilerState` | Superheated steam at boiler pressure, T_boiler (HP turbine inlet) |
+| 4 | `HPTurbineState` | HP turbine exit at reheat pressure (reheater inlet) |
+| 5 | `ReheatState` | Reheated steam at reheat pressure, T_reheat (LP turbine inlet) |
+| 6 | `LPTurbineState` | LP turbine exit at condenser pressure (condenser inlet) |
 
 ## How to run
 
@@ -40,66 +43,93 @@ Properties come from **XSteam** (IAPWS IF-97), called with `coder.extrinsic`.
 
 ## Top level
 
+The diagram follows the order of a reheat Rankine schematic. The top row runs
+left to right: **Boiler → HP Turbine → Reheater → LP Turbine**. The LP turbine
+exhaust drops down the right side to the **Condenser**, and the bottom row runs
+right to left back to the **Pump**, which feeds up the left side into the Boiler.
+The Pump and Condenser blocks are mirrored so the bottom row flows right to
+left. The six loop lines are labelled `State 1`–`State 6`.
+
+`P_cond` (Turbine outlet pressure and Condenser) and `eta_turbine` (both
+turbines) are shared through `[P_cond]` and `[eta_turbine]` Goto/From tags. Their
+Constant blocks sit at the bottom right. The four commented-out MATLAB Function
+blocks along the bottom (`state_P_sat_liquid`, `state_P_T`, `state_P_h`,
+`state_P_s`) are not part of the cycle.
+
 ```mermaid
 flowchart LR
-    PC["Constant1 = 10<br/>P_cond"] --> TURB
-    PC --> COND
-    MD["Constant4 = 5<br/>mdot"] --> COND
-    COND["Condenser"] -- "CondenserState (1)" --> PUMP["Pump"]
-    PB["Constant5 = 8000<br/>Boiler P"] --> PUMP
-    EP["Constant6 = 0.8<br/>pump efficiency"] --> PUMP
-    PUMP -- "PumpedState (2)" --> BOIL["Boiler"]
-    TB["Constant7 = 480<br/>TempBoiler"] --> BOIL
-    BOIL -- "BoilerState (3)" --> TURB["Turbine"]
-    ET["Constant8 = 0.85<br/>turbine efficiency"] --> TURB
-    TURB -- "TurbineState (4)" --> COND
+    BOIL["Boiler"] -- "State 3" --> HP["HP Turbine"]
+    HP -- "State 4" --> RH["Reheater"]
+    RH -- "State 5" --> LP["LP Turbine"]
+    LP -- "State 6" --> COND["Condenser"]
+    COND -- "State 1" --> PUMP["Pump"]
+    PUMP -- "State 2" --> BOIL
+    TB["T_boiler = 480"] --> BOIL
+    PR["P_reheat = 700"] --> HP
+    TR["T_reheat = 440"] --> RH
+    ET["eta_turbine = 0.85<br/>(Goto/From)"] -.-> HP
+    ET -.-> LP
+    PC["P_cond = 10<br/>(Goto/From)"] -.-> LP
+    PC -.-> COND
+    MD["mdot = 5"] --> COND
+    PB["P_boiler = 8000"] --> PUMP
+    EP["eta_pump = 0.8"] --> PUMP
 ```
 
 The loop closes visually, but Simulink sees **no algebraic loop**. State 1 is
 saturated liquid, so it depends only on the condenser pressure constant (and
-`mdot` on its constant), not on the turbine exit state. The turbine exit state
-feeds only the condenser's heat-rejection calculation.
+`mdot` on its constant), not on the LP turbine exit state. The LP turbine exit
+state feeds only the condenser's heat-rejection calculation.
 
 ### Inputs (Constant blocks)
 
 | Block | Value | Meaning | Feeds |
 |---|---|---|---|
-| Constant1 | `10` | Condenser pressure, kPa | Turbine `Condenser P`, Condenser `Condenser P` |
-| Constant4 | `5` | Mass flow, kg/s | Condenser `mdot` |
-| Constant5 | `8000` | Boiler pressure, kPa | Pump `Boiler P` |
-| Constant6 | `0.8` | Pump isentropic efficiency | Pump `Efficiency` |
-| Constant7 | `480` | Boiler exit temperature, °C | Boiler `TempBoiler` |
-| Constant8 | `0.85` | Turbine isentropic efficiency | Turbine `Efficiency` |
+| P_boiler | `8000` | Boiler pressure, kPa | Pump `Boiler P` |
+| T_boiler | `480` | Boiler exit temperature, °C | Boiler `TempBoiler` |
+| P_reheat | `700` | Reheat pressure, kPa | HP Turbine `Outlet P` |
+| T_reheat | `440` | Reheat exit temperature, °C | Reheater `TempReheat` |
+| P_cond | `10` | Condenser pressure, kPa | Goto `[P_cond]` → LP Turbine `Outlet P`, Condenser `Condenser P` |
+| eta_turbine | `0.85` | Turbine isentropic efficiency (both turbines) | Goto `[eta_turbine]` → HP and LP Turbine `Efficiency` |
+| eta_pump | `0.8` | Pump isentropic efficiency | Pump `Efficiency` |
+| mdot | `5` | Mass flow, kg/s | Condenser `mdot` |
 
 ### Outports (logged to `yout`)
 
 | # | Outport | Source | Unit |
 |---|---|---|---|
 | 1 | BoilerState | Boiler | bus (state 3) |
-| 2 | Specific Heat | Boiler, `q_in = h₃ − h₂` | kJ/kg |
-| 3 | Heat input rate | Boiler, `mdot · q_in` | kW |
-| 4 | Work | Pump, isentropic `v₁ · ΔP` (see known issues) | kJ/kg |
+| 2 | Specific Heat | Boiler, `q_boil = h₃ − h₂` | kJ/kg |
+| 3 | Heat input rate | Boiler, `mdot · q_boil` | kW |
+| 4 | Pump Work | Pump, isentropic `v₁ · ΔP` (see known issues) | kJ/kg |
 | 5 | PumpedState | Pump | bus (state 2) |
-| 6 | TurbineState | Turbine | bus (state 4) |
+| 6 | HPTurbineState | HP Turbine | bus (state 4) |
 | 7 | CondenserState | Condenser | bus (state 1) |
-| 8 | Turbine Work | Turbine, `h₃ − h₄` | kJ/kg |
-| 9 | Specific Heat Out | Condenser, `q_out = h₄ − h₁` | kJ/kg |
+| 8 | HP Turbine Work | HP Turbine, `h₃ − h₄` | kJ/kg |
+| 9 | Specific Heat Out | Condenser, `q_out = h₆ − h₁` | kJ/kg |
 | 10 | Heat rejection rate | Condenser, `mdot · q_out` | kW |
+| 11 | ReheatState | Reheater | bus (state 5) |
+| 12 | Reheat Specific Heat | Reheater, `q_rh = h₅ − h₄` | kJ/kg |
+| 13 | Reheat heat input rate | Reheater, `mdot · q_rh` | kW |
+| 14 | LPTurbineState | LP Turbine | bus (state 6) |
+| 15 | LP Turbine Work | LP Turbine, `h₅ − h₆` | kJ/kg |
 
 ## Subsystems
 
-### Condenser (state 4 → state 1)
+The HP and LP Turbines are identical copies of one Turbine subsystem, and the
+Reheater is a copy of the Boiler. Only the inputs they're wired to differ.
 
-Inputs: `TurbineState`, `Condenser P`, `mdot`.
+### Condenser (state 6 → state 1)
+
+Inputs: `TurbineState` (← LP Turbine), `Condenser P`, `mdot`.
 Outputs: `CondenserState`, `Specific Heat Out`, `Heat rejection rate`.
 
 1. **saturated_liquid(P)** (MATLAB Function) returns `T = Tsat`, `h = h_f`,
    `s = s_f`, `v = v_f`, `x = 0` at `P`.
 2. **Bus Creator** builds `CondenserState = {P, h, T, s, v, x, mdot}`, with `mdot` from
    the `mdot` inport.
-3. **Bus Selector** pulls `h` (h₄) and `mdot` from `TurbineState`.
-4. **Sum** (`+−`) gives `q_out = h₄ − h₁`.
-5. **Product** gives `Q̇_out = mdot · q_out`.
+3. **Bus Selector** pulls `h` (h₆) and `mdot` from the incoming turbine state.
+4. **Sum** (`+−`) gives `q_out = h₆ − h₁`. **Product** gives `Q̇_out = mdot · q_out`.
 
 ### Pump (state 1 → state 2)
 
@@ -115,28 +145,28 @@ Outputs: `PumpedState`, `Work`.
 7. **Bus Creator** builds `PumpedState = {P, h, T, s, v, x, mdot}`.
 8. `Work` outport = `w_s` (isentropic).
 
-### Boiler (state 2 → state 3)
+### Boiler (state 2 → state 3) and Reheater (state 4 → state 5)
 
-Inputs: `PumpOutState`, `TempBoiler`.
-Outputs: `BoilerState`, `Specific Heat`, `Heat input rate`.
+Boiler inputs: `PumpOutState`, `TempBoiler`. Reheater inputs: `InletState`, `TempReheat`.
+Outputs: state bus (`BoilerState` / `ReheatState`), `Specific Heat`, `Heat input rate`.
 
-1. **Bus Selector** pulls `P`, `h` (h₂), `mdot`.
-2. **MATLAB Function1** `state_P_T(P, T)` returns `h, s, v` at `(P, TempBoiler)`.
-3. **Sum** gives `q_in = h₃ − h₂`. **Product** gives `Q̇_in = mdot · q_in`.
-4. **Bus Creator** builds `BoilerState = {P, T, h, s, v, mdot, x}`, with `x` from a
-   `NaN` Constant.
+1. **Bus Selector** pulls `P`, `h` (inlet enthalpy), `mdot` from the inlet state.
+2. **MATLAB Function1** `state_P_T(P, T)` returns `h, s, v` at `(P, T)`. The
+   pressure stays the same as at the inlet.
+3. **Sum** gives `q = h_out − h_in`. **Product** gives `Q̇ = mdot · q`.
+4. **Bus Creator** builds `{P, T, h, s, v, mdot, x}`, with `x` from a `NaN` Constant.
 
-### Turbine (state 3 → state 4)
+### HP Turbine (state 3 → state 4) and LP Turbine (state 5 → state 6)
 
-Inputs: `BoilerState`, `Condenser P`, `Efficiency`.
-Outputs: `TurbineState`, `Work`.
+Inputs: `InletState`, `Outlet P`, `Efficiency`.
+Outputs: `OutletState`, `Work`.
 
-1. **Bus Selector** pulls `h` (h₃), `s` (s₃), `mdot`.
+1. **Bus Selector** pulls `h`, `s`, `mdot` from `InletState`.
 2. **turbine_expand(h_in, s_in, P_out, eta)** (MATLAB Function):
-   - `h₄s = XSteam('h_ps', P_out, s₃)`, the isentropic exit enthalpy
-   - `w_t = η_t · (h₃ − h₄s)`, `h₄ = h₃ − w_t`
-   - `T, s, v` at `(P_out, h₄)`. `x` is the quality if inside the dome, else `NaN`.
-3. **Bus Creator** builds `TurbineState = {P, h, T, s, v, x, mdot}`.
+   - `h_s = XSteam('h_ps', P_out, s_in)`, the isentropic exit enthalpy
+   - `w_t = η_t · (h_in − h_s)`, `h_out = h_in − w_t`
+   - `T, s, v` at `(P_out, h_out)`. `x` is the quality if inside the dome, else `NaN`.
+3. **Bus Creator** builds `OutletState = {P, h, T, s, v, x, mdot}`.
 4. `Work` outport = `w_t` (actual).
 
 ## Bus layouts
@@ -145,10 +175,10 @@ All buses are virtual. Element names come from the signal line names.
 
 | Bus | Elements, in order |
 |---|---|
-| `CondenserState`, `PumpedState`, `TurbineState` | `P, h, T, s, v, x, mdot` |
-| `BoilerState` | `P, T, h, s, v, mdot, x` (original layout, left unchanged) |
+| `CondenserState`, `PumpedState`, HP/LP `OutletState` | `P, h, T, s, v, x, mdot` |
+| `BoilerState`, `ReheatState` | `P, T, h, s, v, mdot, x` (original Boiler layout) |
 
-Blocks select elements by name, so the different order in `BoilerState` is harmless.
+Blocks select elements by name, so the different order is harmless.
 
 ## Results (simulated 2026-12-14)
 
@@ -157,20 +187,29 @@ Blocks select elements by name, so the different order in `BoilerState` is harml
 | 1 | 10 | 45.81 | 191.81 | 0.6492 | 0 |
 | 2 | 8000 | 46.56 | 201.90 | 0.6556 | – |
 | 3 | 8000 | 480.00 | 3349.5 | 6.6611 | – |
-| 4 | 10 | 45.81 | 2295.4 | 7.2443 | 0.879 |
+| 4 | 700 | 194.85 | 2833.7 | 6.8636 | – |
+| 5 | 700 | 440.00 | 3353.8 | 7.7588 | – |
+| 6 | 10 | 50.85 | 2593.6 | 8.1792 | – (superheated) |
 
 | Quantity | Value |
 |---|---|
-| Turbine work | 1054.17 kJ/kg |
+| HP turbine work | 515.86 kJ/kg |
+| LP turbine work | 760.19 kJ/kg |
 | Pump work (actual, h₂ − h₁) | 10.09 kJ/kg |
-| Net work | 1044.08 kJ/kg, **5.22 MW** |
-| Heat in | 3147.62 kJ/kg, 15.74 MW |
-| Heat rejected | 2103.55 kJ/kg, 10.52 MW |
-| Thermal efficiency | **33.2 %** |
+| Net work | 1265.96 kJ/kg, **6.33 MW** |
+| Heat in, boiler | 3147.62 kJ/kg, 15.74 MW |
+| Heat in, reheater | 520.14 kJ/kg, 2.60 MW |
+| Heat rejected | 2401.81 kJ/kg, 12.01 MW |
+| Thermal efficiency | **34.5 %** (33.2 % without reheat) |
 | Energy balance `q_in − q_out − w_net` | 0 |
 
-These match an independent calculation with XSteam to within 0.03 kJ/kg. The
-pump uses `v·ΔP` instead of `h(P₂, s₁)`, which accounts for that small difference.
+These match an independent calculation with XSteam exactly.
+
+State 6 is slightly **superheated**: 50.85 °C against a saturation temperature
+of 45.81 °C at 10 kPa. With 85 % turbine efficiency and reheat to 440 °C, the LP
+expansion ends just outside the dome, so there's no moisture at the turbine
+exhaust. A lower `T_reheat` or a higher `eta_turbine` would bring it back into
+the wet region.
 
 ## Change log
 
@@ -179,19 +218,23 @@ pump uses `v·ΔP` instead of `h(P₂, s₁)`, which accounts for that small dif
 | 2026-12-14 | Root Bus Selector selected nonexistent `signal1`, `signal2` (compile error). Repointed to `T, s`, then removed along with the unconnected To Workspace block, since the outports now log every state. |
 | 2026-12-14 | Pump `Sum` signs `+−` → `−+`. ΔP was negative, which made the pump lower the enthalpy. |
 | 2026-12-14 | Added **Turbine** and **Condenser** subsystems and Constant8 (`η_t = 0.85`). Condenser output now feeds the Pump. The hardcoded state-1 constants (`191.81`, `0.001010`) and their Bus Creator were removed. Added outports 5–10. |
+| 2026-12-14 | Re-laid out the top level in Rankine schematic order (Boiler → Turbine → Condenser → Pump, clockwise) with mirrored Pump and Condenser blocks. Renamed the Constant blocks after the parameters they hold. Added the `[P_cond]` Goto/From, `State 1`–`4` line labels and a title. Renamed outport 4 `Work` → `Pump Work`. No change to the equations or results. |
+| 2026-12-14 | Added **single reheat**. Turbine renamed **HP Turbine** (ports `InletState`, `Outlet P`, `OutletState`). Added a **Reheater** (copy of the Boiler) and an **LP Turbine** (copy of the Turbine), plus `P_reheat = 700 kPa`, `T_reheat = 440 °C` and an `[eta_turbine]` Goto/From. Lines renumbered `State 1`–`6`. Outports `TurbineState` → `HPTurbineState` and `Turbine Work` → `HP Turbine Work`. Added outports 11–15. `PlotRankineTs` updated for six states. |
 
 ## Known issues / next steps
 
 1. **Pump `Work` outport is the isentropic work** `v·ΔP` (8.07 kJ/kg), not the
    actual work `v·ΔP/η` (10.09 kJ/kg). `PlotRankineTs` uses `h₂ − h₁` instead.
 2. **Parameters are literals** in Constant blocks. They duplicate
-   `InitSystemParameters.m` instead of referencing `P_boiler`, `P_cond`, `T_boiler`,
-   `eta_pump`, `eta_turbine` and `mdot`. No model callback runs that script.
+   `InitSystemParameters.m` instead of referencing variables, and no model
+   callback runs that script. `InitSystemParameters.m` also has no `P_reheat` or
+   `T_reheat` yet.
 3. **`InitSystemParameters.m`** runs `clearvars` partway through, which deletes
    the parameters it just defined, and it overwrites `T_boiler` with an array.
    Fix that before wiring the model to it.
-4. **`BoilerState.x` is always `NaN`.** That's fine for superheated steam, but wrong
-   if `TempBoiler` is set at or below T_sat.
-5. **"Specific Heat"** (Boiler output) is really `q_in`, specific heat *input*.
+4. **`BoilerState.x` / `ReheatState.x` are always `NaN`.** That's fine for
+   superheated steam, but wrong if the set temperature is at or below T_sat.
+5. **"Specific Heat"** (Boiler and Reheater outputs) is really specific heat
+   *input* `q`, not a heat capacity.
 6. Solver is variable-step with stop time 10 s. With constant inputs, every
    time step gives the same result.
